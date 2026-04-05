@@ -1,5 +1,3 @@
-# backtest.py — Replay the same logic as signal_once.py on historical bars.
-# Outputs precision (win rate), avg R:R, expectancy, signals/week, max DD, etc.
 import argparse, os, json, pickle, math
 import datetime as dt
 from typing import List, Dict, Any, Tuple
@@ -15,7 +13,6 @@ try:
 except Exception:
     Console = None
 
-# ---------- Helpers (same as signal_once) ----------
 def fetch_ohlcv(ex, symbol, timeframe, limit):
     raw = ex.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
     df = pd.DataFrame(raw, columns=["ts","open","high","low","close","volume"])
@@ -95,7 +92,6 @@ def tf_minutes(tf):
     if tf.endswith("d"): return int(tf[:-1]) * 1440
     return 60
 
-# ---------- Strategy logic (mirrors signal_once) ----------
 def decide_action(xrow: pd.Series, p_up: float, args) -> Tuple[str, int, List[str], Dict[str, Any]]:
     reasons = []
     p_dn = 1 - p_up
@@ -107,7 +103,6 @@ def decide_action(xrow: pd.Series, p_up: float, args) -> Tuple[str, int, List[st
     ma20 = float(xrow.get("f_ma20", np.nan))
     last_close = float(xrow["close"])  # we’ll pass close in
 
-    # regime filters
     if (vol < args.min_vol) or (vol > args.max_vol):
         return ("WAIT", int(round(max(p_up,p_dn)*100)),
                 [f"Vol out of band ({vol:.5f})"], {})
@@ -120,7 +115,6 @@ def decide_action(xrow: pd.Series, p_up: float, args) -> Tuple[str, int, List[st
     macd_up = macd_fast > 0
     macd_dn = macd_fast < 0
 
-    # with-trend
     if p_up >= args.prob_buy and up_trend and macd_up:
         conf = int(round(p_up*100))
         reasons += [f"p_up={conf}%", "trend up", "MACD up"]
@@ -186,7 +180,6 @@ def simulate_trade(direction: str, entry: float, tp: float, sl: float,
     fill_price = None
     fill_bar = None
 
-    # Bars after the signal bar
     for i in range(1, max_bars_hold+1):
         if start_idx + i >= len(df):
             break
@@ -216,7 +209,6 @@ def simulate_trade(direction: str, entry: float, tp: float, sl: float,
             if not filled:
                 continue
 
-        # exits (first touch wins)
         if direction == "BUY":
             # SL first check for conservative sequencing
             if l <= sl:
@@ -229,7 +221,6 @@ def simulate_trade(direction: str, entry: float, tp: float, sl: float,
             if l <= tp:
                 return {"taken": True, "win": True, "bars": i, "exit_price": tp, "fill_price": fill_price}
 
-    # time exit
     if filled:
         return {"taken": True, "win": False, "bars": max_bars_hold, "exit_price": df.iloc[min(start_idx+max_bars_hold, len(df)-1)]["close"], "fill_price": fill_price, "timeout": True}
     else:
@@ -275,13 +266,9 @@ def main():
     df_slow = fetch_ohlcv(ex, args.symbol, args.tf_slow, max(300, args.candles//4))
     feats = assemble_features(df_fast, df_slow)
 
-    # add last_close-compatible column names used in decision
     feats["close"] = df_fast["close"]
-
-    # model
     model, cols = load_model_and_cols(args.model, args.feature_cols)
 
-    # compute probs series
     probs_up = []
     idx = feats.index
     for i in range(len(feats)):
@@ -307,7 +294,6 @@ def main():
         probs_up.append(p_up)
     feats["p_up"] = probs_up
 
-    # iterate bars, generate signals, simulate trades
     trades = []
     step_min = tf_minutes(args.tf_fast)
     bars_per_week = int((7*24*60)/step_min)
