@@ -1,7 +1,4 @@
-# signal_once.py — Always prints a trade plan.
-# Modes:
-#   precision (spot/swing): with-trend only, stricter gates -> fewer but cleaner calls.
-#   futures   (scalp): always gives a plan (best-side), tighter TP/SL; mark clearly as FUTURES.
+
 import argparse, os, json, pickle, csv, math, datetime as dt
 from zoneinfo import ZoneInfo
 
@@ -15,9 +12,6 @@ from rich.panel import Panel
 
 console = Console()
 
-# ----------------------------
-# Data helpers
-# ----------------------------
 def fetch_ohlcv(ex, symbol, timeframe, limit):
     raw = ex.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
     df = pd.DataFrame(raw, columns=["ts","open","high","low","close","volume"])
@@ -92,9 +86,7 @@ def tf_minutes(tf):
     if tf.endswith("d"): return int(tf[:-1]) * 1440
     return 60
 
-# ----------------------------
-# Model helpers
-# ----------------------------
+
 def load_model_and_cols(model_path, cols_path):
     model = None; cols = None
     if os.path.exists(model_path):
@@ -117,9 +109,7 @@ def proba_from_fallback(xrow):
     p_up = 0.5 + 0.5*np.tanh(score)
     return float(np.clip(p_up, 0.05, 0.95))
 
-# ----------------------------
-# Core decision
-# ----------------------------
+
 def with_trend_plan(last_close, ma20, atr, direction, pullback_frac, atr_tp, atr_sl):
     if direction == "BUY":
         entry_now = last_close
@@ -169,7 +159,6 @@ def make_call(xrow, p_up, args):
     # Regime diagnostics
     regime_ok = (args.min_vol <= vol <= args.max_vol) and (1-args.max_bb_dist <= bb <= args.max_bb_dist)
 
-    # ---------- PRECISION MODE ----------
     if args.mode == "precision":
         if not regime_ok:
             return ("Spot Long", "WAIT", int(round(max(p_up,p_dn)*100)), ["Regime filters failed"], None)
@@ -190,7 +179,6 @@ def make_call(xrow, p_up, args):
         return ("Spot Long","WAIT", int(round(max(p_up,p_dn)*100)),
                 ["No with-trend setup at current thresholds"], None)
 
-    # ---------- FUTURES MODE (always propose a side) ----------
     # Pick best side by probability and momentum sign
     prefer_long = (p_up >= p_dn and macd_up) or (up_trend and macd_up)
     prefer_short= (p_dn >  p_up and macd_dn) or (dn_trend and macd_dn)
@@ -214,7 +202,6 @@ def make_call(xrow, p_up, args):
         return ("Futures Short","SELL", int(round(p_dn*100)), reasons,
                 {"entry":entry,"entry_type":etype,"tp":tp,"sl":sl,"rr":rr,"bars_to_tp":bars})
 
-    # fallback: choose higher probability side anyway (explicitly mark as weak)
     if p_up >= p_dn:
         entry, etype, tp, sl, rr, dist = with_trend_plan(last_close, ma20, atr, "BUY",
                                                          args.ct_pullback_frac, args.ct_atr_mult_tp, args.ct_atr_mult_sl)
@@ -230,9 +217,6 @@ def make_call(xrow, p_up, args):
         return ("Futures Short","SELL", int(round(p_dn*100)), reasons,
                 {"entry":entry,"entry_type":etype,"tp":tp,"sl":sl,"rr":rr,"bars_to_tp":bars})
 
-# ----------------------------
-# Logging
-# ----------------------------
 def maybe_log(path, row):
     if not path: return
     exists = os.path.exists(path)
@@ -241,9 +225,6 @@ def maybe_log(path, row):
         if not exists: w.writeheader()
         w.writerow(row)
 
-# ----------------------------
-# Main
-# ----------------------------
 def main():
     ap = argparse.ArgumentParser("Signal with clear entry/TP/SL every time")
     ap.add_argument("--symbol", default="BTC/USDT")
