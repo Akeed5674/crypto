@@ -1,4 +1,3 @@
-# Precision-first threshold tuner (robust to model feature mismatch)
 import argparse, numpy as np, pandas as pd, ccxt, json, pickle
 
 def fetch_ohlcv(ex, symbol, timeframe, limit):
@@ -102,20 +101,16 @@ def main():
     else:
         X_model = X_full
 
-    # Drop rows with NaNs in model inputs or labels
     data = pd.concat([X_model, y.rename("y")], axis=1).dropna()
     X_model = data.drop(columns=["y"]).astype(float)
     y = data["y"].astype(int)
 
-    # Probabilities from the model
     p_up = model.predict_proba(X_model)[:, 1]
 
     # Signals/week estimate
     tf_map_min = {"1m":1,"3m":3,"5m":5,"15m":15,"30m":30,"1h":60,"2h":120,"4h":240,"1d":1440}
     step_min = tf_map_min.get(args.timeframe, 60)
     bars_per_week = int((7*24*60)/step_min)
-
-    # Confirmations computed from the un-reduced feature set (always present if slow TF fetched)
     slope_slow = feats_all.loc[X_model.index, "s_slope50"] if "s_slope50" in feats_all.columns else pd.Series(0.0, index=X_model.index)
     macd_fast = (feats_all.loc[X_model.index, "f_macd"] - feats_all.loc[X_model.index, "f_macd_sig"]) if {"f_macd","f_macd_sig"}.issubset(feats_all.columns) else pd.Series(0.0, index=X_model.index)
 
