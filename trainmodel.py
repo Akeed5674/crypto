@@ -1,4 +1,3 @@
-# trainmodel.py  (full, fixed)
 import argparse, os, json, pickle
 import numpy as np, pandas as pd
 import ccxt
